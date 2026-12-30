@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.EfMesh" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0A0D0D</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

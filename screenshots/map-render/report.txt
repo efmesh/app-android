@@ -1,0 +1,9 @@
+APK app/build/outputs/apk/debug/app-debug.apk: map package 20 files listed, centre -86.3665,43.5205, zoom default 14.6
+licence text in APK: ok
+day-default.png z14.6: 6 asset:// requests, 69 festival features drawn (stages 13, gates 8, camping 48), labels 27 -> ok
+night-default.png z14.6: 6 asset:// requests, 69 festival features drawn (stages 13, gates 8, camping 48), labels 27 -> ok
+day-min-zoom.png z12: 5 asset:// requests, 98 festival features drawn (stages 6, gates 1, transport 3, camping 88), labels 4 -> ok
+day-place-focus.png z16.5: 6 asset:// requests, 32 festival features drawn (stages 7, medical 1, transport 3, water 2, toilets 1, food 4, info 9, art 5), labels 26 -> ok
+night-place-focus.png z16.5: 6 asset:// requests, 32 festival features drawn (stages 7, medical 1, transport 3, water 2, toilets 1, food 4, info 9, art 5), labels 26 -> ok
+day-place-focus-hidden.png z16.5 hidden=toilets,food,info,art: 6 asset:// requests, 13 festival features drawn (stages 7, medical 1, transport 3, water 2), labels 7 -> ok
+RESULT: ok

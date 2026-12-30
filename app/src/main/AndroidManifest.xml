@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Bluetooth permissions come from :ble. Location: the blue dot on the map, and the phone's
+         position for radios without GPS. Background location is NOT requested (opt-in later, PRODUCT). -->
+    <!-- tools:remove: :ble declares this with maxSdkVersion 30 (scanning on Android 8-11). Without the
+         remove, the merged manifest keeps that cap and Android 12+ gets no precise location. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:remove="android:maxSdkVersion" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Keeping the radio link with the screen off (STORE-READINESS 1.2): a connectedDevice foreground service,
+         started only from the person's tap on a radio, stopped by Disconnect. Messages that arrive meanwhile are
+         shown as notifications (asked for in the app the first time one couldn't be shown, Android 13+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The phone uplink (MQTT to EF Mesh's broker) and the debug "connect to the simulator" path (TCP to meshtasticd). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:name=".EfMeshApplication"
+        android:label="EF Mesh"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.EfMesh">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A friend's squad link opens the app on "Join a squad". -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="meshtastic.org" android:pathPrefix="/e/" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".background.RadioService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+    </application>
+</manifest>
