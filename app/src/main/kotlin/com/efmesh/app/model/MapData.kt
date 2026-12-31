@@ -55,7 +55,9 @@ data class MapShape(val category: String, val group: String, val name: String, v
  */
 class MapPackage(val styleDay: String, val styleNight: String, val places: List<Place>, val year: String, val years: List<String>,
                  val attribution: String, val center: Pair<Double, Double>, val zoom: Double, val minZoom: Double, val maxZoom: Double,
-                 val boundsWsen: List<Double>, val defaultHidden: Set<String>, val shapes: List<MapShape>) {
+                 val boundsWsen: List<Double>, val defaultHidden: Set<String>, val shapes: List<MapShape>,
+                 /** The year's stage areas and levels for "How busy?" (years/<year>/busy.json); null when the package has none. */
+                 val busy: BusyAreas? = null) {
     companion object {
         const val ASSET_DIR = "map/package"
         const val ASSET_URL = "asset://map/package/"
@@ -80,7 +82,8 @@ class MapPackage(val styleDay: String, val styleNight: String, val places: List<
             return MapPackage(dayText.replace(token, baseUrl), read(m.getJSONObject("styles").getString("night")).replace(token, baseUrl),
                 places(JSONObject(read("years/$year/search-index.json"))), year, years, attribution,
                 c.getDouble(1) to c.getDouble(0), z.optDouble("default", 14.6), z.optDouble("min", 12.0), z.optDouble("max", 19.0),
-                (0 until 4).map { b.getDouble(it) }, defaultHidden, shapes(features))
+                (0 until 4).map { b.getDouble(it) }, defaultHidden, shapes(features),
+                runCatching { BusyAreas.parse(JSONObject(read("years/$year/busy.json"))) }.getOrNull())
         }
 
         /** The year's search index: `entries: [{id, name, category, group, lonlat, confidence}]`. */

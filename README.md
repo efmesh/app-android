@@ -137,5 +137,5 @@ See [BUILD.md](BUILD.md). Short version:
 
 ## Licence
 
-GPL-3.0-or-later. Copyright (C) 2026 EF Mesh contributors. See [LICENSE](LICENSE).
+GPL-3.0-or-later ([LICENSE](LICENSE), plain GPL text; attributions in [NOTICE](NOTICE)). Copyright (C) 2026 EF Mesh contributors.
 Not made by Electric Forest or Meshtastic.

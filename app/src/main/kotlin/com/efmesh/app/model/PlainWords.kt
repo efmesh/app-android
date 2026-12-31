@@ -18,6 +18,14 @@ object PlainWords {
     const val NEVER_SENT = "Never your squad messages or direct messages."
     /** The honest other half: forest-chat is public, so the reports carry it too. */
     const val FOREST_PUBLIC = "Forest-chat is public, so it goes too."
+    /** The radio's sharing switch, named as on the website and the setup page ("Share with EF Mesh"). */
+    const val SHARE_TITLE = "Share with EF Mesh"
+    /**
+     * What that switch shares, true to the code: public-channel packets with OK to MQTT; efmesh-ingest keeps the
+     * latest rough area (19 bits, about 90 x 65 m at Forest), counts telemetry and text without storing them.
+     */
+    const val SHARE_WHAT = "Mesh-health data: your rough area (about 90 x 65 m, 300 x 215 ft) and battery reports, which the server throws away without storing the numbers. " +
+        "No messages, no exact location: never your squad messages or direct messages, and forest-chat text is counted, never kept."
     /**
      * The 4-character code a radio shows on its screen: Meshtastic's default name ends in the last 4 hex
      * digits of the node id ("Meshtastic 9f2a", "T-Echo_51c0"), which are the last 2 bytes of its Bluetooth
@@ -64,7 +72,7 @@ object PlainWords {
             id == "no-squad" -> "No squad yet. Start one or join your friends'."
             id == "role" -> "Your radio is set to repeat everything, which floods the crowd. Normal mode is better."
             id == "sf" -> "Message storage is on. It floods the festival network."
-            id == "telemetry" -> "EF Mesh volunteers use battery and signal reports to find dead zones. $NEVER_SENT Set up turns this on; you can turn it off in Squad > Who can see where I am."
+            id == "telemetry" -> "Battery reports help EF Mesh find dead zones; the server counts them and throws the numbers away. $NEVER_SENT Set up turns this on; you can turn it off in Squad > Who can see where I am."
             id == "mqtt-consent" -> "Sharing network health with EF Mesh is off."
             id == "mqtt-proxy" -> "Your radio sends those reports through your phone while the app is connected (a little phone data). Set up turns this on."
             id == "mqtt-proxy-wifi" -> "Your radio is on Wi-Fi but set to share through your phone."
@@ -81,8 +89,8 @@ object PlainWords {
 
     /** "What will change", in plain words, from the plan: grouped by who sees what, no slot numbers (UX F08); sharing first (F09). */
     fun changes(plan: EfPlan, sharing: Boolean): List<String> = buildList {
-        add(if (sharing) "Battery, signal and your rough area (about 300 ft) to EF Mesh volunteers: on. $NEVER_SENT $FOREST_PUBLIC Change it in Squad > Who can see where I am."
-            else "Battery and signal reports to EF Mesh: off.")
+        add(if (sharing) "$SHARE_TITLE: on. Your rough area (about 90 x 65 m) and battery reports; the server throws the battery numbers away. $NEVER_SENT $FOREST_PUBLIC Change it in Squad > Who can see where I am."
+            else "$SHARE_TITLE: off.")
         // The squad second, right under reports, so it is on screen without scrolling (UX-3 section 4, same order as iOS).
         val rows = plan.layout.sortedBy { if (it.label == "Your squad") 0 else 1 }
         for (row in rows) add(when {

@@ -109,7 +109,9 @@ import kotlin.math.abs
 data class MapPeople(val you: Pair<Double, Double>?, val squad: List<NodeEntry>, val nowMs: Long, val accuracyM: Double? = null,
                      val meet: com.efmesh.app.model.ActiveMeet? = null,
                      /** A meeting point waiting on the confirm sheet: drawn as the pin with a "?" so you see where it would go. */
-                     val pendingMeet: com.efmesh.app.model.MeetPoint? = null) {
+                     val pendingMeet: com.efmesh.app.model.MeetPoint? = null,
+                     /** Stage busy levels drawn as labels under the stages (only while the How busy card is open). */
+                     val busy: List<Pair<com.efmesh.app.model.BusyStage, com.efmesh.app.model.BusyLevel>> = emptyList()) {
     /** The circle is worth drawing (and explaining) only when it is wider than the dot. */
     val showAccuracy: Boolean get() = you != null && (accuracyM ?: 0.0) > ACCURACY_MIN_M
 }
@@ -128,12 +130,13 @@ fun accuracyCaption(meters: Double?) = if (meters == null) ACCURACY_CAPTION else
 /** Everything the Map tab needs that isn't the radio. */
 data class MapInputs(val styleJson: String?, val places: List<Place>, val year: String, val attribution: String,
                      val center: Pair<Double, Double>, val zoom: Double, val boundsWsen: List<Double>,
-                     val shapes: List<MapShape> = emptyList(), val minZoom: Double = 12.0, val maxZoom: Double = 19.0, val demo: Boolean = false) {
+                     val shapes: List<MapShape> = emptyList(), val minZoom: Double = 12.0, val maxZoom: Double = 19.0, val demo: Boolean = false,
+                     val busy: com.efmesh.app.model.BusyAreas? = null) {
     companion object {
         fun of(pkg: MapPackage?, night: Boolean, demo: Boolean = false) = if (pkg == null)
             MapInputs(null, emptyList(), "", "", 43.5205 to -86.3665, 14.6, listOf(-86.395, 43.508, -86.34, 43.556), demo = demo)
         else MapInputs(if (night) pkg.styleNight else pkg.styleDay, pkg.places, pkg.year, pkg.attribution, pkg.center, pkg.zoom, pkg.boundsWsen,
-            pkg.shapes, pkg.minZoom, pkg.maxZoom, demo)
+            pkg.shapes, pkg.minZoom, pkg.maxZoom, demo, pkg.busy)
     }
 }
 
@@ -210,7 +213,12 @@ fun MapTab(inputs: MapInputs, people: MapPeople, hidden: Set<String>, onToggle: 
             * Radio connected and all well: a green dot in the search bar instead of the pill (tap = the same radio sheet), so the
             * full pill shows only when something is wrong (UX-4 W4-3, "map controls less busy").
             */
-           radioDot: RadioDot? = null) {
+           radioDot: RadioDot? = null,
+           /**
+            * "How busy are the stages?" (efmesh-app spec/BUSY.md): works the levels out from the radios the phone already
+            * hears. Called only while the card or a stage's place card is open, and again each minute; null = no button.
+            */
+           busyOf: (() -> com.efmesh.app.model.BusyView)? = null, initialBusyOpen: Boolean = false) {
     val p = LocalPalette.current
     var query by remember { mutableStateOf(initialQuery) }
     var layersOpen by remember { mutableStateOf(initialLayersOpen) }
@@ -233,10 +241,18 @@ fun MapTab(inputs: MapInputs, people: MapPeople, hidden: Set<String>, onToggle: 
     var note by remember { mutableStateOf(initialMeetNote) }
     var meetOpen by remember { mutableStateOf(initialMeetOpen) }
     var youOpen by remember { mutableStateOf(initialYouOpen) }
-    fun closeCards() { selected = null; friend = null; ask = null; meetOpen = false; youOpen = false; noFix = false }
+    var busyOpen by remember { mutableStateOf(initialBusyOpen) }
+    fun closeCards() { selected = null; friend = null; ask = null; meetOpen = false; youOpen = false; noFix = false; busyOpen = false }
+    // On demand only: worked out while the card (or a stage's card) is open, again every minute. Nothing is sent.
+    val stageSelected = selected?.kind == "stage" || selected?.kind == "stage_small"
+    var busyTick by remember { mutableStateOf(0) }
+    LaunchedEffect(busyOpen || stageSelected) { while (busyOpen || stageSelected) { kotlinx.coroutines.delay(60_000); busyTick++ } }
+    val busyView = busyTick.let { if (busyOf != null && (busyOpen || stageSelected)) busyOf() else null }
+    // On the map only the levels it could tell: a "Not sure" under every quiet corner would bury the stage names (the list has them all).
+    val busyLabels = (busyView as? com.efmesh.app.model.BusyView.Levels)?.takeIf { busyOpen }?.report?.levels?.filter { it.second != com.efmesh.app.model.BusyLevel.FEW } ?: emptyList()
     fun askMeet(a: MeetAsk) { if (squadName == null) return; closeCards(); note = ""; ask = a }
     val meet = people.meet
-    val drawn = people.copy(pendingMeet = ask?.let { com.efmesh.app.model.MeetPoint(it.lat, it.lon, it.place) })
+    val drawn = people.copy(pendingMeet = ask?.let { com.efmesh.app.model.MeetPoint(it.lat, it.lon, it.place) }, busy = busyLabels)
     LaunchedEffect(findMeet) { if (findMeet > 0) meet?.let { m -> closeCards(); meetOpen = true; focus = Place("meet", m.words, "meet", m.point.lat, m.point.lon) } }
     LaunchedEffect(people.you != null) { if (people.you != null) noFix = false }
     // "Find" from the Squad tab: open that friend's card and move the map to them.
@@ -258,7 +274,7 @@ fun MapTab(inputs: MapInputs, people: MapPeople, hidden: Set<String>, onToggle: 
                 onTapMeet = { closeCards(); meetOpen = true }, onTapYou = { closeCards(); youOpen = true })
         }
 
-        val cardOpen = selected != null || friend != null || ask != null || (meetOpen && meet != null) || youOpen
+        val cardOpen = selected != null || friend != null || ask != null || (meetOpen && meet != null) || youOpen || busyOpen
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Stage, camping, water…", fontSize = 18.sp) },
@@ -298,7 +314,10 @@ fun MapTab(inputs: MapInputs, people: MapPeople, hidden: Set<String>, onToggle: 
             }
             if (layersOpen) LayerChips(hidden, onToggle)
             // At large text an open card needs the room; Nearest comes back when it closes (UX-4 W4-3).
-            else if (query.isBlank() && !(bigText && (cardOpen || noFix))) NearestRow(oneLine = bigText) { cats ->
+            else if (query.isBlank() && !(bigText && (cardOpen || noFix))) NearestRow(oneLine = bigText,
+                onBusy = if (busyOf != null) ({ closeCards(); busyOpen = true
+                    // Bring the stages into view behind the card.
+                    inputs.busy?.stages?.takeIf { it.isNotEmpty() }?.let { st -> fitAll = st.map { Place(it.id, it.name, it.kind, it.labelLat, it.labelLon) } } }) else null) { cats ->
                 val from = people.you
                 if (from == null) { noFix = true; noFixCats = cats; selected = null; friend = null }
                 else com.efmesh.app.model.nearestPlace(inputs.places, cats, from)?.let { selected = it; focus = it; noFix = false }
@@ -345,7 +364,12 @@ fun MapTab(inputs: MapInputs, people: MapPeople, hidden: Set<String>, onToggle: 
             else if (meetOpen && meet != null) MeetCard(meet, people.you, people.nowMs, heading, onDone = { onMeetDone(meet.key); meetOpen = false }, onClose = { meetOpen = false })
             else if (youOpen && you != null) YouCard(people.accuracyM, onMeet = if (squadName != null) ({
                 askMeet(MeetAsk(you.first, you.second, com.efmesh.app.model.Meet.nearestName(inputs.places, you.first, you.second))) }) else null) { youOpen = false }
+            if (busyOpen && busyView != null) BusyCard(busyView, onStage = { st ->
+                val pl = inputs.places.find { it.id == st.id } ?: Place(st.id, st.name, st.kind, st.labelLat, st.labelLon)
+                busyOpen = false; selected = pl; focus = pl
+            }) { busyOpen = false }
             selected?.takeIf { ask == null }?.let { s -> PlaceCard(s, onClose = { selected = null }, you = people.you, heading = heading,
+                busy = (busyView as? com.efmesh.app.model.BusyView.Levels)?.report?.levelOf(s.id),
                 onMeet = if (squadName != null) ({ askMeet(MeetAsk(s.lat, s.lon, s.name)) }) else null) }
             friend?.takeIf { selected == null && ask == null }?.let { f ->
                 FriendCard(f, people, heading = heading, onMessage = { onFriend(f) }, onFind = {
@@ -399,7 +423,7 @@ fun LayerChips(hidden: Set<String>, onToggle: (String) -> Unit) {
 /** "Nearest: Water · Toilets · Medical": one tap opens the closest one with distance and an arrow (UX F24). */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-fun NearestRow(oneLine: Boolean = false, onPick: (Set<String>) -> Unit) {
+fun NearestRow(oneLine: Boolean = false, onBusy: (() -> Unit)? = null, onPick: (Set<String>) -> Unit) {
     val p = LocalPalette.current
     val items: @Composable () -> Unit = {
         Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
@@ -411,6 +435,11 @@ fun NearestRow(oneLine: Boolean = false, onPick: (Set<String>) -> Unit) {
                 .clickable(role = Role.Button) { onPick(cats) }.semantics { contentDescription = "Nearest ${label.lowercase()}" }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                 Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.text, maxLines = 1)
             }
+        // Not a Nearest kind: the stages' busy levels, worked out on the phone (spec/BUSY.md).
+        if (onBusy != null) Box(Modifier.heightIn(min = 48.dp).widthIn(min = 64.dp).shadow(2.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(p.background)
+            .clickable(role = Role.Button) { onBusy() }.semantics { contentDescription = com.efmesh.app.model.BusyWords.BUTTON_SPOKEN }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(com.efmesh.app.model.BusyWords.BUTTON, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.accent, maxLines = 1)
+        }
     }
     // Wraps instead of cutting words off (UX F41); at large text one line that scrolls sideways, so the map stays visible (UX-2 N16).
     if (oneLine) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { items() }
@@ -418,7 +447,8 @@ fun NearestRow(oneLine: Boolean = false, onPick: (Set<String>) -> Unit) {
 }
 
 @Composable
-fun PlaceCard(place: Place, onClose: () -> Unit, you: Pair<Double, Double>? = null, heading: Double? = null, onMeet: (() -> Unit)? = null) {
+fun PlaceCard(place: Place, onClose: () -> Unit, you: Pair<Double, Double>? = null, heading: Double? = null, busy: com.efmesh.app.model.BusyLevel? = null,
+              onMeet: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val db = you?.let { distanceAndBearing(it, place.lat to place.lon) }
     val words = listOfNotNull(place.name, place.kindWords, db?.let { wayWords(it.first, it.second, heading).replace(" · ", ", ") },
@@ -439,6 +469,7 @@ fun PlaceCard(place: Place, onClose: () -> Unit, you: Pair<Double, Double>? = nu
         }
         IconButton(onClose, Modifier.size(48.dp)) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = p.text) }
     }
+    if (busy != null) BusyPlaceLine(busy)
     if (onMeet != null) com.efmesh.app.ui.BigButton("Meet here", style = com.efmesh.app.ui.ButtonStyle.SECONDARY,
         description = "Meet here: send your squad ${place.name}", onClick = onMeet)
     }
@@ -641,6 +672,11 @@ private fun MapPreview(inputs: MapInputs, people: MapPeople, hidden: Set<String>
             drawCircle(dot[sh.group] ?: Color(0xFF5B6B5B), radius = 7.dp.toPx(), center = o); drawCircle(Color.White, radius = 7.dp.toPx(), center = o, style = Stroke(1.5.dp.toPx()))
             if ((sh.category == "stage" || sh.category == "entrance") && !underPin(o)) drawContext.canvas.nativeCanvas.drawText(sh.name, o.x + 10.dp.toPx(), o.y + 5.dp.toPx(), label)
         }
+        // Busy levels under the stages, the word in its colour (as the app's busy layer draws them).
+        for ((st, lv) in people.busy) {
+            val o = xy(st.labelLon, st.labelLat)
+            nc0().drawText(lv.words, o.x + 10.dp.toPx(), o.y + 22.dp.toPx(), android.graphics.Paint(label).apply { color = busyColor(lv, p).toArgb() })
+        }
         // Friends as the style draws them: initial in a coloured dot, name and age below, faded when stale (UX F26).
         if (MapLayers.SQUAD !in hidden) for (m in people.squad) {
             val la = m.latitude ?: continue; val lo = m.longitude ?: continue
@@ -726,13 +762,14 @@ private fun VenueMap(inputs: MapInputs, people: MapPeople, hidden: Set<String>, 
     LaunchedEffect(map, inputs.styleJson) {
         val m = map ?: return@LaunchedEffect
         style = null
-        m.setStyle(Style.Builder().fromJson(inputs.styleJson!!)) { st -> addMeetLayer(st, ctx.resources.displayMetrics.density, isNightStyle(inputs.styleJson)); style = st }
+        m.setStyle(Style.Builder().fromJson(inputs.styleJson!!)) { st -> addBusyLayer(st, isNightStyle(inputs.styleJson)); addMeetLayer(st, ctx.resources.displayMetrics.density, isNightStyle(inputs.styleJson)); style = st }
     }
     LaunchedEffect(style, people) {
         val st = style ?: return@LaunchedEffect
         (st.getSource("you") as? GeoJsonSource)?.setGeoJson(youGeoJson(people.you, people.accuracyM))
         (st.getSource("squad") as? GeoJsonSource)?.setGeoJson(squadGeoJson(people))
         (st.getSource(MEET_SOURCE) as? GeoJsonSource)?.setGeoJson(meetGeoJson(meetPins(people)))
+        (st.getSource(BUSY_SOURCE) as? GeoJsonSource)?.setGeoJson(busyGeoJson(people.busy, com.efmesh.app.ui.Palette(isNightStyle(inputs.styleJson ?: ""))))
     }
     LaunchedEffect(style, hidden) { style?.let { applyChips(it, hidden) } }
     // Animations off on the phone ("Remove animations"): the camera jumps instead of flying.

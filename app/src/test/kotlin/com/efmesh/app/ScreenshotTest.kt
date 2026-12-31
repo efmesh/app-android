@@ -71,6 +71,10 @@ class ScreenshotTest(private val variant: String, private val night: Boolean, de
         val tripolee = Samples.mapPackage.places.first { it.name == "Tripolee" }
         val approx = Samples.mapPackage.places.first { it.approximate }
         val people = MapPeople(43.5208 to -86.3668, R.squadMembers(N), N)
+        /** A made-up crowd round the 2026 stages: one of each level, the rest too few to tell. */
+        private val crowd = BusyTest.busyCrowd(Samples.mapPackage.busy!!, mapOf("2026-tripolee" to 30, "2026-ranch-arena" to 12, "2026-good-life-stage" to 60,
+            "2026-sherwood-court" to 6, "2026-silent-disco" to 3), N)
+        val busyLevels: () -> com.efmesh.app.model.BusyView = { com.efmesh.app.model.BusyView.of(map.busy, crowd + R.state.nodes.values, true, N) }
     }
 
     // Every shot is also an accessibility check (A11yAudit): labels, 48 dp targets, a heading, no cut-off text.
@@ -123,7 +127,7 @@ class ScreenshotTest(private val variant: String, private val night: Boolean, de
     @Test fun s19_name() = shot("19-name") { NameScreen("Alex", "ALEX", {}, {}, false, {}, {}) }
     // Radio fine: a green dot in the search bar; the full pill only when something is wrong (UX-4 W4-3).
     @Test fun s20_map() = tabs(Tab.MAP) { MapTab(map, people.copy(accuracyM = 40.0), emptySet(), {}, {}, pill = { com.efmesh.app.screens.RadioPill(R) {} },
-        radioDot = com.efmesh.app.screens.RadioDot("Connected to your radio (9f2a)") {}) }
+        radioDot = com.efmesh.app.screens.RadioDot("Connected to your radio (9f2a)") {}, busyOf = busyLevels) }
     @Test fun s35b_mapRadioLost() = shot("35b-map-radio-out-of-reach") {
         val lost = R.copy(link = Link.Lost("out of reach", 2, 4000))
         MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, pill = { com.efmesh.app.screens.RadioPill(lost) {} }) }
@@ -144,6 +148,20 @@ class ScreenshotTest(private val variant: String, private val night: Boolean, de
     @Test fun s23e_mapFriendCard() = shot("23e-map-friend-card") {
         MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, initialFriend = people.squad.first { it.latitude != null }, heading = 45.0) }
     }
+    // "How busy are the stages?" (efmesh-app spec/BUSY.md): levels worked out on the phone from the radios it hears.
+    @Test fun s44_mapBusy() = shot("44-map-busy") { MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, busyOf = busyLevels, initialBusyOpen = true) } }
+    @Test fun s44b_mapBusyNothingHeard() = shot("44b-map-busy-nothing-heard") {
+        MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, busyOf = { com.efmesh.app.model.BusyView.of(map.busy, emptyList(), true, N) }, initialBusyOpen = true) }
+    }
+    @Test fun s44c_mapBusyNotConnected() = shot("44c-map-busy-not-connected") {
+        MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, busyOf = { com.efmesh.app.model.BusyView.of(map.busy, emptyList(), false, N) }, initialBusyOpen = true) }
+    }
+    // 2027 until its venue map is out: the 2026 stage areas, with the caveat on the card.
+    @Test fun s44e_mapBusyCarried() = shot("44e-map-busy-2026-layout") {
+        val y27 = map.busy!!.copy(year = 2027, stagesFrom = 2026)
+        MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, busyOf = { com.efmesh.app.model.BusyView.of(y27, crowd + R.state.nodes.values, true, N) }, initialBusyOpen = true) }
+    }
+    @Test fun s44d_mapStageBusy() = shot("44d-map-stage-busy") { MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, busyOf = busyLevels, initialSelected = tripolee) } }
     @Test fun s23b_mapPlaceApprox() = shot("23b-map-place-approximate") { MainTabs(Tab.MAP, {}) { MapTab(map, people, emptySet(), {}, {}, initialSelected = approx) } }
     @Test fun s36_demoMap() = shot("36-demo-map") {
         val d = com.efmesh.app.model.Demo.radio(N - 60_000)

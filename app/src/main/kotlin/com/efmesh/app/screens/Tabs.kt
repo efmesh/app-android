@@ -284,8 +284,8 @@ fun AdvancedScreen(radio: RadioView, theme: ThemeMode, onTheme: (ThemeMode) -> U
         } }
         SectionTitle("Sharing")
         InfoCard {
-            ToggleRow("Sharing with EF Mesh", sharing, onChange = onSharing)
-            Text("Network health (battery, signal, rough area) goes to EF Mesh over MQTT. ${PlainWords.NEVER_SENT} ${PlainWords.FOREST_PUBLIC} Off also turns forest-chat's rough position off, as the setup page does. Also in Squad > Who can see where I am.",
+            ToggleRow(PlainWords.SHARE_TITLE, sharing, onChange = onSharing)
+            Text("${PlainWords.SHARE_WHAT} It goes to EF Mesh over MQTT. Off also turns forest-chat's rough position off, as the setup page does. Also in Squad > Who can see where I am.",
                 fontSize = 14.sp, color = p.secondary)
         }
         if (forest != null) InfoCard { forest() }

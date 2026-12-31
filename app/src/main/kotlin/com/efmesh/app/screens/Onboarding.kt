@@ -86,7 +86,7 @@ const val PERM_LOCATION = "Location puts you on the festival map, and tells your
 const val PERM_PRIVACY = "Your exact spot goes only to your squad. Everyone else at Forest sees at most roughly where you are (about 300 feet). Change it in Squad > Who can see where I am."
 
 /** What leaves the phone, in one honest sentence (no "nothing leaves your phone"). */
-const val WELCOME_WHAT_LEAVES = "Messages and your location go out through your radio. Battery reports to EF Mesh volunteers use a little phone data; you can turn them off."
+const val WELCOME_WHAT_LEAVES = "Messages and your location go out through your radio. Mesh-health data for EF Mesh can use a little phone data; no messages, no exact location, and you can turn it off."
 
 @Composable
 fun WelcomeScreen(onConnect: () -> Unit, onJustMap: () -> Unit, onDemo: () -> Unit = {}) {

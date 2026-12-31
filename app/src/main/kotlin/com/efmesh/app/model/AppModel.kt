@@ -118,7 +118,7 @@ class Settings(private val prefs: SharedPreferences?) {
     var onboarded: Boolean get() = b("onboarded", false); set(v) = put("onboarded", v)
     /** Sharing network health with EF Mesh: on by default, opt-out (owner decision). */
     var sharing: Boolean get() = b("sharing", true); set(v) = put("sharing", v)
-    /** "Sharing with EF Mesh" through the phone (MQTT client proxy): on, opt-out; off when the radio is on Wi-Fi. */
+    /** "Share network health through my phone" (MQTT client proxy): on, opt-out; off when the radio is on Wi-Fi. */
     var phoneUplink: Boolean get() = b("phoneUplink", true); set(v) = put("phoneUplink", v)
     var backgroundLocation: Boolean get() = b("bgLocation", false); set(v) = put("bgLocation", v)
     var theme: ThemeMode get() = ThemeMode.valueOf(prefs?.getString("theme", null) ?: (mem["theme"] as? String) ?: "AUTO"); set(v) = put("theme", v.name)

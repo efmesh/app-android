@@ -92,6 +92,7 @@ abstract class SyncMapPackage : DefaultTask() {
     @get:Internal abstract val packageDir: DirectoryProperty
     @get:Input abstract val excludes: ListProperty<String>
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val licence: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val notice: RegularFileProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @get:Inject abstract val fs: FileSystemOperations
 
@@ -100,12 +101,14 @@ abstract class SyncMapPackage : DefaultTask() {
         if (!src.resolve("manifest.json").isFile) throw GradleException("No map package at $src: check out efmesh-app next to this repo or pass -Pefmesh.mapDir")
         for (st in listOf("style-day.json", "style-night.json"))
             if (src.resolve(st).readText().contains("official-overlay")) throw GradleException("$st was built with EFMAP_OVERLAY=1 (official map artwork): rebuild the styles without it")
-        val ex = excludes.get(); val lic = licence.get().asFile
+        val ex = excludes.get(); val lic = licence.get().asFile; val note = notice.get().asFile
         fs.sync {
             into(outputDir.get().asFile)
             from(src) { exclude(ex); into("map/package") }
-            // Advanced > Source code and licence shows the GPL text from the app itself.
+            // Advanced > Source code and licence shows the notice (copyright, third-party parts) and the
+            // GPL text from the app itself.
             from(lic) { rename { _: String -> "LICENSE.txt" }; into("licence") }
+            from(note) { rename { _: String -> "NOTICE.txt" }; into("licence") }
         }
     }
 }
@@ -115,6 +118,7 @@ val syncMapPackage = tasks.register<SyncMapPackage>("syncMapPackage") {
     packageFiles.from(fileTree(mapPackageDir) { exclude(mapExcludes) })
     excludes.set(mapExcludes)
     licence.set(rootProject.layout.projectDirectory.file("LICENSE"))
+    notice.set(rootProject.layout.projectDirectory.file("NOTICE"))
     outputDir.set(layout.buildDirectory.dir("generated/efmap"))
 }
 

@@ -357,7 +357,7 @@ fun uplinkRow(available: Boolean, radio: com.efmesh.app.model.RadioView): Uplink
 }
 
 const val UPLINK_TITLE = "Share network health through my phone"
-const val UPLINK_WHAT = "Your phone passes these on for your radio while the app is connected, using a little phone data: battery and signal reports and your rough area (about 300 ft). " +
+const val UPLINK_WHAT = "Your phone passes these on for your radio while the app is connected, using a little phone data: your rough area (about 90 x 65 m) and battery reports. " +
     com.efmesh.app.model.PlainWords.NEVER_SENT + " " + com.efmesh.app.model.PlainWords.FOREST_PUBLIC
 const val UPLINK_RADIO_WIFI = "Your radio sends this over its own Wi-Fi."
 const val UPLINK_REPORTS_OFF = "Reports are off, so there is nothing to pass on."
@@ -407,9 +407,8 @@ fun PrivacyScreen(radio: com.efmesh.app.model.RadioView, sharing: Boolean, worki
 }
 
 /** The one sharing switch on Who can see where I am, and what it covers. */
-const val SHARING_TITLE = "Share my rough area and battery reports"
-val SHARING_WHAT = "On: EF Mesh volunteers get battery and signal reports and your rough area (about 300 ft), and everyone at Forest sees your rough area. " +
-    com.efmesh.app.model.PlainWords.NEVER_SENT + " " + com.efmesh.app.model.PlainWords.FOREST_PUBLIC + " Your radio restarts once to save this."
+const val SHARING_TITLE = com.efmesh.app.model.PlainWords.SHARE_TITLE
+const val SHARING_WHAT = com.efmesh.app.model.PlainWords.SHARE_WHAT + " Everyone at Forest also sees your rough area on forest-chat. Your radio restarts once to save this."
 const val PRIVACY_MORE = "More choices in Help > Advanced"
 
 /** "Saving to your radio…" / "Saved to your radio." under the part that was changed. */

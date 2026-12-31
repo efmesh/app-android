@@ -68,6 +68,24 @@ object Checker {
         return d.isNotEmpty() && d.all { it.arch == "nrf52" }
     }
 
+    // Meshtastic's well-known default key, expanded (firmware defaultpsk). Firmware that stores the expanded
+    // 16-byte form instead of the 1-byte index AQ== (the EF build does) is still on the public default key.
+    // Index n (1..10) = this key with the last byte + (n - 1). Port of efmesh-setup checker.js.
+    private val DEFAULT_PSK = byteArrayOf(
+        0xd4.toByte(), 0xf1.toByte(), 0xbb.toByte(), 0x3a, 0x20, 0x29, 0x07, 0x59,
+        0xf0.toByte(), 0xbc.toByte(), 0xff.toByte(), 0xab.toByte(), 0xcf.toByte(), 0x4e, 0x69, 0x01,
+    )
+    private fun expandedIndex(psk: ByteArray): Int {
+        if (psk.size != 16) return 0
+        for (i in 0 until 15) if (psk[i] != DEFAULT_PSK[i]) return 0
+        val last = psk[15].toInt() and 0xff
+        return if (last in 1..10) last else 0
+    }
+    /** A public key: none, a 1-byte default index, or an expanded default-family key. */
+    fun isPublicKey(psk: ByteArray): Boolean = psk.size <= 1 || expandedIndex(psk) > 0
+    /** Exactly the default primary key: AQ== or its expanded form. */
+    fun isDefaultKey(psk: ByteArray): Boolean = (psk.size == 1 && psk[0].toInt() == 1) || expandedIndex(psk) == 1
+
     fun classify(ch: Channel): String {
         val s = ch.settings
         val psk = s.psk.toByteArray()
@@ -75,8 +93,8 @@ object Checker {
         if (ch.roleValue == 1) return "primary"
         // By key, not name: the forest-chat and sample-squad keys are printed on public QRs.
         if (B64.encode(psk) == FOREST_CHAT_KEY_B64) return "forest-chat"
-        if (s.name == "Weather" && psk.size <= 1) return "weather"
-        if (psk.size <= 1) return "public-other"
+        if (s.name == "Weather" && isPublicKey(psk)) return "weather"
+        if (isPublicKey(psk)) return "public-other"
         if (B64.encode(psk) == SquadRules.PLACEHOLDER_KEY_B64) return "squad-placeholder"
         return "squad"
     }
@@ -104,7 +122,7 @@ object Checker {
         val kinds = snap.liveChannels.map { K(it, classify(it), it.settings.moduleSettings.positionPrecision) }
         val prim = kinds.find { it.kind == "primary" }
         if (prim == null || prim.c.settings.name !in listOf("", "MediumFast") ||
-            !(prim.c.settings.psk.size() == 1 && prim.c.settings.psk.byteAt(0).toInt() == 1))
+            !isDefaultKey(prim.c.settings.psk.toByteArray()))
             f(red, "primary", "Channel 0 must be the default: blank name (or exactly \"MediumFast\") with key AQ==. \"Primary\" as a name won't connect.", Fix.Action("channel0"))
 
         val first = kinds.filter { it.prec != 0 }.minByOrNull { it.c.index }

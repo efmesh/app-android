@@ -400,7 +400,7 @@ fun EfMeshApp(model: AppModel, location: PhoneLocation, pendingLink: String?, op
                         onConnect = if (demo) null else ({ overlay = null; model.route.value = Route.PERMISSIONS }),
                         onAdvanced = { privacySaved = null; privacyPart = null; overlay = Overlay.Advanced }) { overlay = null }
                 }
-                Overlay.Licence -> LicenceScreen(remember { runCatching { ctx.assets.open("licence/LICENSE.txt").bufferedReader().use { it.readText() } }.getOrDefault("") },
+                Overlay.Licence -> LicenceScreen(remember { listOf("licence/NOTICE.txt", "licence/LICENSE.txt").joinToString("\n\n") { f -> runCatching { ctx.assets.open(f).bufferedReader().use { it.readText() } }.getOrDefault("") }.trim() },
                     SOURCE_URL, ::open) { overlay = Overlay.Advanced }
                 Overlay.EfCheck -> EfCheckScreen(radio, sharing, onSetUp = { overlay = Overlay.Changes(null) }, onContinue = { overlay = null }, onOpenLink = ::open)
                 is Overlay.Changes -> ChangesScreen(radio.plan(o.squad, sharing), sharing, working, error, onApply = { applyPlan(o.squad) }, joining = if (o.joining) o.squad?.name else null, setupStep = com.efmesh.app.ui.setupStep(radio.link)) { overlay = null }
@@ -456,8 +456,9 @@ fun EfMeshApp(model: AppModel, location: PhoneLocation, pendingLink: String?, op
                     }, onNotNow = ::notifyAnswered)
                 }) else null) {
                 when (tab) {
-                    Tab.MAP -> MapTab(
-                        MapInputs.of(mapPkg, LocalPalette.current.night, demo),
+                    Tab.MAP -> { val mapInputs = MapInputs.of(mapPkg, LocalPalette.current.night, demo)
+                        MapTab(
+                        mapInputs,
                         MapPeople(if (demo) com.efmesh.app.model.Demo.YOU else fix?.let { it.latitude to it.longitude }, radio.squadMembers(now), now,
                             accuracyM = if (demo) null else fix?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(),
                             meet = com.efmesh.app.model.Meet.active(radio, now, meetDone)), hidden,
@@ -470,7 +471,9 @@ fun EfMeshApp(model: AppModel, location: PhoneLocation, pendingLink: String?, op
                         locationDeniedForGood = locDeniedForGood,
                         onOpenSettings = { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))) } },
                         squadName = radio.squad?.second?.name, canSendMeet = radio.connected, onSendMeet = { pt -> scope.launch { model.sendMeet(pt) } },
-                        onMeetDone = model::markMeetDone, findMeet = findMeet)
+                        onMeetDone = model::markMeetDone, findMeet = findMeet,
+                        // Worked out on the phone from the node list it already holds (spec/BUSY.md); nothing is sent.
+                        busyOf = { com.efmesh.app.model.BusyView.of(mapInputs.busy, radio.state.nodes.values, radio.connected || demo, System.currentTimeMillis()) }) }
                     Tab.CHAT -> ChatListScreen(radio, now, onOpen = { overlay = Overlay.Thread(it) }, onConnect = { model.route.value = Route.PERMISSIONS }) { RadioPill(radio) { overlay = Overlay.Radio } }
                     Tab.SQUAD -> SquadTab(radio, now, onRadio = { overlay = Overlay.Radio }, onInvite = { radio.squad?.let { overlay = Overlay.Invite(it.second) } },
                         onStart = { overlay = Overlay.StartSquad }, onJoin = { openJoin() },
