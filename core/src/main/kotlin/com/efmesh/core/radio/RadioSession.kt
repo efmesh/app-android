@@ -80,6 +80,14 @@ class RadioSession(
     private val positionGapMs: Long = 10_200L,
     private val positionFallbackMs: Long = 11_000L,
     private val positionRetryMs: Long = 10_500L,
+    /**
+     * A DM to a radio whose code (public key) we don't have: ask for its NodeInfo first and wait this long for the code
+     * (spec/PROTOCOL.md "The first direct message to a radio whose code we don't have"). Radios refuse or drop a DM
+     * that isn't PKI-encrypted (2.7.15+ / 2.7.26+).
+     */
+    private val keyWaitMs: Long = 10_000L,
+    /** At most one NodeInfo request per radio in this long; a DM inside it waits for the same answer. */
+    private val keyRequestGapMs: Long = 60_000L,
 ) {
     companion object {
         const val BROADCAST = -1 // 0xFFFFFFFF
@@ -106,9 +114,15 @@ class RadioSession(
             MeshProtos.Routing.Error.TOO_LARGE -> "the message is too long"
             MeshProtos.Routing.Error.RATE_LIMIT_EXCEEDED -> "the radio was busy; send it again"
             // TROUBLESHOOT-AUDIT P7 (G10): a direct message before the two radios swapped keys.
-            MeshProtos.Routing.Error.PKI_UNKNOWN_PUBKEY, MeshProtos.Routing.Error.PKI_FAILED -> "your radios haven't swapped codes yet. Wait a minute and send again, or use your squad chat"
+            // W10-DMKEY: PKI_SEND_FAIL_PUBLIC_KEY is our own radio refusing to send without their key (2.7.26+, EF 2.8).
+            MeshProtos.Routing.Error.PKI_UNKNOWN_PUBKEY, MeshProtos.Routing.Error.PKI_FAILED,
+            MeshProtos.Routing.Error.PKI_SEND_FAIL_PUBLIC_KEY -> "your radios haven't swapped codes yet. Wait a minute and send again, or use your squad chat"
             else -> "the radio couldn't send it"
         }
+
+        /** A DM refused because one of the two radios lacks the other's code (public key). */
+        fun missingCode(e: MeshProtos.Routing.Error) = e == MeshProtos.Routing.Error.PKI_SEND_FAIL_PUBLIC_KEY ||
+            e == MeshProtos.Routing.Error.PKI_UNKNOWN_PUBKEY || e == MeshProtos.Routing.Error.PKI_FAILED
 
         /** The radio gave up waiting: on a broadcast that only means nobody repeated it. */
         fun gaveUp(e: MeshProtos.Routing.Error) = e == MeshProtos.Routing.Error.MAX_RETRANSMIT || e == MeshProtos.Routing.Error.TIMEOUT
@@ -166,6 +180,12 @@ class RadioSession(
     private val paceAnswers = java.util.concurrent.ConcurrentHashMap<Int, CompletableDeferred<Long>>()
     /** Ids of texts that already are the one resend: refused again = "not sent" (a DM: "not delivered"), never a third try. */
     private val resentTexts = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
+    /** Ids of DM bubbles that already had their one code swap (NodeInfo request + wait): refused again = "not delivered". */
+    private val keySwapped = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
+    /** When we last asked each radio for its NodeInfo (monotonic ms). */
+    private val keyAskedAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    /** When each radio's NodeInfo last came over the air (monotonic ms). */
+    private val nodeInfoAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
     /** Positions we handed over, for the one resend after a RATE_LIMIT_EXCEEDED (newest few only). */
     private class SentPosition(val to: Int, val channel: Int, val payload: ByteString, val resend: Boolean, val stillWanted: () -> Boolean)
     private val sentPositions = object : LinkedHashMap<Int, SentPosition>() {
@@ -492,6 +512,7 @@ class RadioSession(
             PortNum.NODEINFO_APP -> try {
                 val u = MeshProtos.User.parseFrom(data.payload)
                 _state.update { st -> st.withNode(p.from, (st.nodes[p.from] ?: NodeEntry(p.from)).copy(user = u)) }
+                if (p.from != 0) nodeInfoAt[p.from] = monoMs()
             } catch (_: InvalidProtocolBufferException) {}
             PortNum.ROUTING_APP -> try {
                 val r = MeshProtos.Routing.parseFrom(data.payload)
@@ -512,6 +533,8 @@ class RadioSession(
                         !(own || (msg.to != BROADCAST && p.from == msg.to)) -> droppedForeign++
                         // Refused by our own radio's phone limit: nothing went on air, so one resend can't duplicate.
                         own && r.errorReason == MeshProtos.Routing.Error.RATE_LIMIT_EXCEEDED && resendText(msg) -> Unit
+                        // A DM refused for a missing code: swap codes (NodeInfo request) and send once more, once per bubble.
+                        msg.isDirect && missingCode(r.errorReason) && resendAfterKeySwap(msg) -> Unit
                         // DM: delivered only when the person's own radio acks. Channel: our radio heard another repeat it
                         // ("heard by another radio"), or gave up hearing none ("no radio nearby repeated this").
                         else -> answered(msg.isDirect, msg.isDirect && p.from == msg.to, r.errorReason).let { (d, why) -> markDelivery(reqId, d, why) }
@@ -576,12 +599,61 @@ class RadioSession(
         val me = myNum()
         val msg = ChatMessage(id, me, to, channel, text, clock(), mine = true, delivery = Delivery.SENDING)
         _messages.update { capped(it + msg) }
+        // A DM to a radio whose code we don't have: ask for it first (still "sending…"), then send either way.
+        if (to != BROADCAST && !hasCode(to)) {
+            keySwapped += id
+            if (keySwapped.size > 64) keySwapped.remove(keySwapped.first())
+            try { swapCodes(to, channel) } catch (e: IOException) { markFailed(id, nobodyRepeated = false, "no radio connected"); throw e }
+        }
         // Shown at once as "sending…"; handed to the radio when its 2 s slot comes (two quick Sends both go out). It
         // stays "sending…" until the radio takes it (its QueueStatus or Routing answer naming the id), then "sent".
         try { textPace.run(id) { sendRaw(textPacket(id, msg)) } }
         catch (e: IOException) { markFailed(id, nobodyRepeated = false, "no radio connected"); throw e }
         handedOver(id)
         return _messages.value.last { it.packetId == id && it.mine }
+    }
+
+    /** We have [num]'s code: a 32-byte public key in the node list. */
+    fun hasCode(num: Int): Boolean = _state.value.nodes[num]?.user?.publicKey?.size() == 32
+
+    /**
+     * Ask [to] for its NodeInfo on [channel] (our own User as payload, so it gets our code too) unless we asked it
+     * within [keyRequestGapMs], then wait up to [keyWaitMs] for its code; [fresh]: for its answer to that request (it
+     * got our code), even when we have its code already. True = it came.
+     */
+    private suspend fun swapCodes(to: Int, channel: Int, fresh: Boolean = false): Boolean {
+        val now = monoMs()
+        val last = keyAskedAt[to]
+        val askedAt = if (last == null || now - last >= keyRequestGapMs) now else last
+        if (askedAt == now) {
+            keyAskedAt[to] = now
+            val me = _state.value.owner ?: _state.value.myNodeNum?.let { _state.value.nodes[it]?.user } ?: MeshProtos.User.getDefaultInstance()
+            note("asking ${NodeEntry.idString(to)} for its code before a direct message")
+            sendPacket(to, channel, PortNum.NODEINFO_APP, me.toByteString(), wantAck = false, wantResponse = true)
+        }
+        return withTimeoutOrNull(keyWaitMs) {
+            while (!(hasCode(to) && (!fresh || (nodeInfoAt[to] ?: Long.MIN_VALUE) >= askedAt))) delay(20)
+            true
+        } ?: false
+    }
+
+    /**
+     * DM [m] was refused for a missing code: if its bubble hasn't had its swap yet, swap codes and send the same text
+     * once more under a new id the bubble takes over. False = it already had its swap ("not delivered").
+     */
+    private fun resendAfterKeySwap(m: ChatMessage): Boolean {
+        if (m.packetId in keySwapped) return false
+        val id = newId()
+        keySwapped += id
+        if (keySwapped.size > 64) keySwapped.remove(keySwapped.first())
+        if (resentTexts.remove(m.packetId)) resentTexts += id // the rate-limit resend stays used
+        _messages.update { list -> list.map { if (it.mine && it.packetId == m.packetId) it.copy(packetId = id, delivery = Delivery.SENDING, failReason = null) else it } }
+        note("a direct message needs the radios to swap codes first; asking, then sending it once more")
+        scope.launch {
+            try { swapCodes(m.to, m.channel, fresh = true); textPace.run(id) { sendRaw(textPacket(id, m)) }; handedOver(id) }
+            catch (_: IOException) { markFailed(id, nobodyRepeated = false, "no radio connected") }
+        }
+        return true
     }
 
     /** The radio took text [id] (its QueueStatus said so): "sending…" becomes "sent". Later states are kept. */
@@ -619,6 +691,7 @@ class RadioSession(
         val id = newId()
         resentTexts += id
         if (resentTexts.size > 64) resentTexts.remove(resentTexts.first())
+        if (keySwapped.remove(m.packetId)) keySwapped += id // the code swap stays used
         _messages.update { list -> list.map { if (it.mine && it.packetId == m.packetId) it.copy(packetId = id, delivery = Delivery.SENDING, failReason = null) else it } }
         note("the radio refused a text (too soon after the last); sending it once more")
         scope.launch {

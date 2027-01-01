@@ -29,6 +29,10 @@ fun bytes(n: Int, fill: Int) = ByteArray(n) { fill.toByte() }
 fun b64(s: String) = B64.decode(s)
 
 const val NODE = 0x1234abcd
+const val FRIEND = 0x0badbeef
+
+/** A node's code (public key) as the fake radio hands it out: 32 bytes derived from the node number. */
+fun codeOf(num: Int): ByteString = ByteString.copyFrom(ByteArray(32) { (num ushr ((it % 4) * 8)).toByte() })
 
 /** A fresh 2.8 node out of the box (fakeconfignode.js freshNodeState): LongTurbo, telemetry off, one default channel. */
 fun freshNode(channels: List<Channel?> = listOf(ch(0, 1, "", byteArrayOf(1))), hwModel: Int = MeshProtos.HardwareModel.HELTEC_V3_VALUE, hasWifi: Boolean? = null,
@@ -125,6 +129,23 @@ class FakeRadio(@Volatile var state: Snapshot = freshNode(), private val require
     /** Extra entries of the radio's node list, sent with the config download (after "Friend"). */
     @Volatile var extraNodes: List<MeshProtos.NodeInfo> = emptyList()
 
+    /** "Friend" in the node list; [friendHasCode] = false: the radio has no public key for it yet. */
+    @Volatile var friendHasCode = true
+    private fun friendUser(): MeshProtos.User = MeshProtos.User.newBuilder().setLongName("Friend").setShortName("FR")
+        .apply { if (friendHasCode) publicKey = codeOf(FRIEND) }.build()
+
+    /**
+     * Radios this radio has no code for: a DM to one is refused with PKI_SEND_FAIL_PUBLIC_KEY (Router.cpp, 2.7.26+ and
+     * EF 2.8: "refuse legacy DM"), nothing on air. A NodeInfo reply from it (see [nodeInfoReplies]) takes it off.
+     */
+    val noCodeFor: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Answer a NodeInfo request (want_response) to another radio with its NodeInfo, code included, this much later; null = it never answers. */
+    @Volatile var nodeInfoReplyMs: Long? = 40
+    /** NodeInfo requests the phone sent to other radios, in order. */
+    val nodeInfoRequests = java.util.concurrent.CopyOnWriteArrayList<MeshProtos.MeshPacket>()
+    /** DMs refused for a missing code. */
+    @Volatile var refusedNoCode = 0
+
     /** Proxy messages the phone gave the radio (downlink). */
     val proxyIn: List<MeshProtos.MqttClientProxyMessage> get() = received.filter { it.hasMqttClientProxyMessage() }.map { it.mqttClientProxyMessage }
 
@@ -164,13 +185,13 @@ class FakeRadio(@Volatile var state: Snapshot = freshNode(), private val require
         }
         send(out, fr().setNodeInfo(MeshProtos.NodeInfo.newBuilder().setNum(st.myNodeNum!!).setUser(owner)))
         if (nodesOnly) {
-            send(out, fr().setNodeInfo(MeshProtos.NodeInfo.newBuilder().setNum(0x0badbeef).setUser(MeshProtos.User.newBuilder().setLongName("Friend").setShortName("FR"))))
+            send(out, fr().setNodeInfo(MeshProtos.NodeInfo.newBuilder().setNum(FRIEND).setUser(friendUser())))
             for (n in extraNodes) send(out, fr().setNodeInfo(n))
             send(out, fr().setConfigCompleteId(nonce))
             return
         }
         if (!configOnly) {
-            send(out, fr().setNodeInfo(MeshProtos.NodeInfo.newBuilder().setNum(0x0badbeef).setUser(MeshProtos.User.newBuilder().setLongName("Friend").setShortName("FR"))))
+            send(out, fr().setNodeInfo(MeshProtos.NodeInfo.newBuilder().setNum(FRIEND).setUser(friendUser())))
             for (n in extraNodes) send(out, fr().setNodeInfo(n))
         }
         for (c in listOf(Config.newBuilder().setLora(st.lora), Config.newBuilder().setDevice(st.device), Config.newBuilder().setPosition(st.position),
@@ -208,6 +229,12 @@ class FakeRadio(@Volatile var state: Snapshot = freshNode(), private val require
                         textDelays.poll()?.let { Thread.sleep(it) }
                         val now = System.currentTimeMillis()
                         if (textLimitMs > 0 && lastTextMs != 0L && now - lastTextMs < textLimitMs) { refuseRateLimited(out, p); return } // PhoneAPI: one text per 2 s
+                        if (p.to != -1 && p.to in noCodeFor) { // Router.cpp: "Unknown public key ... refuse legacy DM"
+                            refusedNoCode++
+                            queueStatus(out, p)
+                            reply(out, PortNum.ROUTING_APP, MeshProtos.Routing.newBuilder().setErrorReason(MeshProtos.Routing.Error.PKI_SEND_FAIL_PUBLIC_KEY).build().toByteString(), p.id)
+                            return
+                        }
                         lastTextMs = now; textTimes += now
                         texts += Triple(p.to, p.channel, d.payload.toStringUtf8())
                         queueStatus(out, p, queueRes)
@@ -221,6 +248,21 @@ class FakeRadio(@Volatile var state: Snapshot = freshNode(), private val require
                         lastPositionMs = now; positionTimes += now
                         positions += p to MeshProtos.Position.parseFrom(d.payload)
                         queueStatus(out, p)
+                    }
+                    PortNum.NODEINFO_APP -> {
+                        queueStatus(out, p)
+                        if (p.to != -1 && p.to != state.myNodeNum && d.wantResponse) {
+                            nodeInfoRequests += p
+                            val wait = nodeInfoReplyMs
+                            if (wait != null) thread(isDaemon = true) {
+                                Thread.sleep(wait)
+                                noCodeFor -= p.to
+                                val u = (if (p.to == FRIEND) friendUser().toBuilder() else MeshProtos.User.newBuilder().setLongName("Radio %04x".format(p.to and 0xffff)))
+                                    .setId("!%08x".format(p.to)).setPublicKey(codeOf(p.to)).build()
+                                pushPacket(MeshProtos.MeshPacket.newBuilder().setFrom(p.to).setTo(state.myNodeNum!!).setChannel(p.channel).setId(p.id xor 0x5555)
+                                    .setDecoded(MeshProtos.Data.newBuilder().setPortnum(PortNum.NODEINFO_APP).setPayload(u.toByteString()).setRequestId(p.id)).build())
+                            }
+                        }
                     }
                     else -> queueStatus(out, p)
                 }

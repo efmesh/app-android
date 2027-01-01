@@ -23,7 +23,7 @@ Modules: `:core` (pure JVM: protobufs, framing, `RadioSession`, EF rules, phone 
 ```sh
 export JAVA_HOME=<JDK 21 home>  ANDROID_HOME=<Android SDK>
 echo "sdk.dir=$ANDROID_HOME" > local.properties
-./gradlew --no-daemon :core:test               # verified 2026-12-30: 164 tests, 0 failed, 7 skipped (sim-only)
+./gradlew --no-daemon :core:test               # verified 2027-01-01: 174 tests, 0 failed, 7 skipped (sim-only)
 ./gradlew --no-daemon :app:testDebugUnitTest   # logic + Paparazzi screenshots (latest log: 707/0)
 ./gradlew --no-daemon :app:recordPaparazziDebug   # re-record screenshots after a UI change
 ./gradlew --no-daemon :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
