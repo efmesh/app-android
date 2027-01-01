@@ -334,10 +334,10 @@ fun AdvancedScreen(radio: RadioView, theme: ThemeMode, onTheme: (ThemeMode) -> U
 }
 
 /**
- * Where the source code lives. Placeholder until the repository is public (the owner decides the
- * address before any store upload); the screen says so instead of showing a made-up link.
+ * Where the source code lives (public since 2026-12-30). If this is ever emptied, the screen says
+ * "added when published" instead of showing a made-up link.
  */
-const val SOURCE_URL = ""
+const val SOURCE_URL = "https://github.com/efmesh/app-android"
 
 /** Advanced > Source code and licence: the GPL-3.0 text bundled with the app, and where the code is. */
 @Composable
