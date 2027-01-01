@@ -49,6 +49,22 @@ Real-phone and real-radio checks are not automated (efmesh-app `docs/HANDOVER.md
 - Protobufs stay byte-identical to the pinned commit.
 - No real radio, no transmissions in tests: simulated radios over TCP only.
 
+## Taking a contribution
+
+`main` is the public history: it tracks `main` of https://github.com/efmesh/app-android (remote `efmesh`; in a fresh clone
+`origin` plays that role). A pull request merges like any other branch:
+
+```sh
+git fetch efmesh pull/<n>/head:pr-<n>   # the pull request's commits, as local branch pr-<n>
+git switch pr-<n>                       # then run the tests: :core:test and :app:testDebugUnitTest
+git switch main && git merge --no-ff pr-<n>
+sh ../efmesh-app/scripts/prepush-scan.sh .   # maintainers, before every push: scans the tree and the new commits
+git push efmesh main                    # maintainer step
+```
+
+Keep the contributor's commits (no squash or rebase unless they ask). Files the maintainers keep out of git stay
+out: nothing merged may add home paths, personal names or e-mail addresses, or the official map artwork.
+
 ## Where to start reading
 
 1. `README.md`, `BUILD.md`.
